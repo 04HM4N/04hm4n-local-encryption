@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local encryption in the browser</title>
+<style>
+  body {
+    font-family: Arial, Helvetica, sans-serif;
+    max-width: 680px;
+    margin: 40px auto;
+    padding: 0 16px;
+    line-height: 1.5;
+    color: #222;
+    background: white;
+  }
+  h1 { font-size: 30px; margin-bottom: 10px; }
+  h2 { font-size: 21px; margin-top: 36px; margin-bottom: 8px; }
+  input[type="text"] {
+    font-size: 16px;
+    padding: 5px 8px;
+    width: 260px;
+    max-width: 100%;
+  }
+  input[type="range"] { width: 100%; }
+  button {
+    font-size: 16px;
+    padding: 6px 14px;
+    margin: 4px 0;
+    cursor: pointer;
+  }
+  .out {
+    font-family: monospace;
+    background: #f4f4f4;
+    border: 1px solid #ccc;
+    padding: 10px;
+    min-height: 22px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin-top: 8px;
+  }
+  .row { margin: 8px 0; }
+  small { color: #555; }
+  footer { margin-top: 44px; font-size: 14px; color: #666; }
+</style>
+</head>
+<body>
+
+<h1>Local encryption in the browser</h1>
+
+<p>Normally a website encrypts your data on the server. The server has the key, so it can read everything.</p>
+<p>What if your browser did the encryption instead? Then the server only gets scrambled data. Try the demos below.</p>
+
+<h2>1. Send a message without encryption</h2>
+<p>Type a note and press the button. There is no encryption here, so the server gets the text exactly as you typed it.</p>
+<input type="text" id="plainText" value="my secret is 1234">
+<button id="sendBtn">Send to server</button>
+<div class="out" id="serverLog">Server log: nothing yet</div>
+
+<h2>2. Shift cipher</h2>
+<p>A shift cipher moves every letter forward by some number. Drag the slider to pick the shift.</p>
+<input type="text" id="caesarText" value="hello world">
+<input type="range" id="shiftRange" min="1" max="25" value="3">
+<p>Shift: <span id="shiftLabel">3</span></p>
+<div class="out" id="shiftOut"></div>
+<p>There are only 25 possible shifts. Press the button to try all of them.</p>
+<button id="bruteBtn">Try all 25 shifts</button>
+<div class="out" id="bruteOut"></div>
+
+<h2>3. XOR with a key</h2>
+<p>XOR mixes each character with a key. The same key locks and unlocks the message.</p>
+<div class="row">Message: <input type="text" id="xorText" value="secret"></div>
+<div class="row">Key: <input type="text" id="xorKey" value="key"></div>
+<button id="xorLock">Lock</button>
+<button id="xorUnlock">Unlock</button>
+<div class="out" id="xorOut">Press Lock to scramble the message.</div>
+<p><small>The key just repeats over and over. A short key like this is not safe for real secrets.</small></p>
+
+<h2>4. Where is the key?</h2>
+<p>This is the main difference. If the server encrypts, it needs the key. If the browser encrypts, the key stays on your computer.</p>
+<button id="modeServer">Server encrypts</button>
+<button id="modeLocal">Browser encrypts</button>
+<div class="out" id="keyOut">Press one of the two buttons.</div>
+
+<h2>5. Real encryption with AES</h2>
+<p>Shift and XOR are easy to break. Real apps use AES. Your browser has AES built in, so this works offline too.</p>
+<div class="row">Message: <input type="text" id="realMsg" value="my secret is 1234"></div>
+<div class="row">Password: <input type="text" id="realPass" value="hunter2"></div>
+<button id="lockBtn">Lock</button>
+<button id="unlockBtn">Unlock</button>
+<div class="out" id="realOut">Press Lock to encrypt the message.</div>
+<p><small>AES-256-GCM with a key made from your password (PBKDF2, 150,000 rounds). Every lock uses a new random salt and IV. A wrong password cannot unlock it.</small></p>
+
+<h2>6. So what?</h2>
+<p>With local encryption the server can store your data but cannot read it. Your password never leaves the tab. Password managers and encrypted note apps work like this.</p>
+<p>The weak point is your password and the code itself. If the website sends bad JavaScript, it could steal the key. So you still have to trust the page.</p>
+
+<p>Next project: <a href="passwort/">How fast can someone guess your password?</a></p>
+<p>Next project: <a href="handy/">What does your phone give away?</a></p>
+
+<footer>Made by 04HM4N for Hack Club Explorables.</footer>
+
+<script>
+  // 1. send a message with no encryption
+  document.getElementById("sendBtn").addEventListener("click", function () {
+    var text = document.getElementById("plainText").value;
+    document.getElementById("serverLog").textContent = "Server received: " + text;
+  });
+
+  // 2. shift cipher
+  var alphabet = "abcdefghijklmnopqrstuvwxyz";
+
+  function shift(text, n) {
+    var result = "";
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      var pos = alphabet.indexOf(ch.toLowerCase());
+      if (pos === -1) {
+        result += ch;
+      } else {
+        var moved = alphabet[(pos + n) % 26];
+        result += ch === ch.toLowerCase() ? moved : moved.toUpperCase();
+      }
+    }
+    return result;
+  }
+
+  function updateShift() {
+    var n = Number(document.getElementById("shiftRange").value);
+    var text = document.getElementById("caesarText").value;
+    document.getElementById("shiftLabel").textContent = n;
+    document.getElementById("shiftOut").textContent = shift(text, n);
+  }
+
+  document.getElementById("shiftRange").addEventListener("input", updateShift);
+  document.getElementById("caesarText").addEventListener("input", updateShift);
+
+  document.getElementById("bruteBtn").addEventListener("click", function () {
+    var text = document.getElementById("caesarText").value;
+    var lines = [];
+    for (var n = 1; n <= 25; n++) {
+      lines.push("shift " + n + ": " + shift(text, n));
+    }
+    document.getElementById("bruteOut").textContent = lines.join("\n");
+  });
+
+  updateShift();
+
+  // 3. XOR
+  function xorBytes(text, key) {
+    var msg = new TextEncoder().encode(text);
+    var keyBytes = new TextEncoder().encode(key);
+    var out = new Uint8Array(msg.length);
+    for (var i = 0; i < msg.length; i++) {
+      out[i] = msg[i] ^ keyBytes[i % keyBytes.length];
+    }
+    return out;
+  }
+
+  function toHex(bytes) {
+    var hex = "";
+    for (var i = 0; i < bytes.length; i++) {
+      hex += bytes[i].toString(16).padStart(2, "0") + " ";
+    }
+    return hex.trim();
+  }
+
+  var lockedBytes = null;
+
+  document.getElementById("xorLock").addEventListener("click", function () {
+    var text = document.getElementById("xorText").value;
+    var key = document.getElementById("xorKey").value;
+    if (!key) {
+      document.getElementById("xorOut").textContent = "Type a key first.";
+      return;
+    }
+    lockedBytes = xorBytes(text, key);
+    document.getElementById("xorOut").textContent = "locked: " + toHex(lockedBytes);
+  });
+
+  document.getElementById("xorUnlock").addEventListener("click", function () {
+    var key = document.getElementById("xorKey").value;
+    if (!key) {
+      document.getElementById("xorOut").textContent = "Type a key first.";
+      return;
+    }
+    if (!lockedBytes) {
+      document.getElementById("xorOut").textContent = "Press Lock first.";
+      return;
+    }
+    var keyBytes = new TextEncoder().encode(key);
+    var out = new Uint8Array(lockedBytes.length);
+    for (var i = 0; i < lockedBytes.length; i++) {
+      out[i] = lockedBytes[i] ^ keyBytes[i % keyBytes.length];
+    }
+    document.getElementById("xorOut").textContent = "unlocked: " + new TextDecoder().decode(out);
+  });
+
+  // 4. where is the key
+  function showMode(mode) {
+    var text = document.getElementById("plainText").value || "my secret is 1234";
+    var key = "key";
+    var hex = toHex(xorBytes(text, key));
+    var lines;
+    if (mode === "server") {
+      lines = [
+        "1. browser sends the message and the key to the server",
+        '   message: "' + text + '"',
+        '   key: "' + key + '"',
+        "2. server encrypts the message",
+        "3. server stores: " + hex,
+        "4. server still has the key, so it can read the message anytime"
+      ];
+    } else {
+      lines = [
+        "1. browser encrypts the message with the key",
+        "2. browser sends only the scrambled bytes",
+        "3. server stores: " + hex,
+        "4. the key never leaves the browser, so the server can only guess"
+      ];
+    }
+    document.getElementById("keyOut").textContent = lines.join("\n");
+  }
+
+  document.getElementById("modeServer").addEventListener("click", function () {
+    showMode("server");
+  });
+
+  document.getElementById("modeLocal").addEventListener("click", function () {
+    showMode("local");
+  });
+
+  // 5. AES with Web Crypto
+  var realOut = document.getElementById("realOut");
+  var stored = "";
+
+  function toBase64(bytes) {
+    var binary = "";
+    for (var i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+
+  function fromBase64(str) {
+    var binary = atob(str);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  }
+
+  async function makeKey(password, salt) {
+    var baseKey = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      "PBKDF2",
+      false,
+      ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: salt, iterations: 150000, hash: "SHA-256" },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function lockMessage() {
+    var message = document.getElementById("realMsg").value;
+    var password = document.getElementById("realPass").value;
+    if (!message) {
+      realOut.textContent = "Type a message first.";
+      return;
+    }
+    if (!password) {
+      realOut.textContent = "Type a password first.";
+      return;
+    }
+    if (!window.crypto || !crypto.subtle) {
+      realOut.textContent = "This browser has no Web Crypto. Try a newer browser or open the page on https.";
+      return;
+    }
+    realOut.textContent = "locking...";
+    try {
+      var salt = crypto.getRandomValues(new Uint8Array(16));
+      var iv = crypto.getRandomValues(new Uint8Array(12));
+      var key = await makeKey(password, salt);
+      var cipher = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: iv },
+        key,
+        new TextEncoder().encode(message)
+      );
+      var packed = new Uint8Array(salt.length + iv.length + cipher.byteLength);
+      packed.set(salt, 0);
+      packed.set(iv, 16);
+      packed.set(new Uint8Array(cipher), 28);
+      stored = toBase64(packed);
+      realOut.textContent = "locked (" + packed.length + " bytes):\n" + stored;
+    } catch (err) {
+      realOut.textContent = "Something went wrong: " + err.message;
+    }
+  }
+
+  async function unlockMessage() {
+    var password = document.getElementById("realPass").value;
+    if (!stored) {
+      realOut.textContent = "Press Lock first.";
+      return;
+    }
+    if (!password) {
+      realOut.textContent = "Type a password first.";
+      return;
+    }
+    realOut.textContent = "unlocking...";
+    try {
+      var packed = fromBase64(stored);
+      var salt = packed.slice(0, 16);
+      var iv = packed.slice(16, 28);
+      var cipher = packed.slice(28);
+      var key = await makeKey(password, salt);
+      var plain = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: iv },
+        key,
+        cipher
+      );
+      realOut.textContent = "unlocked: " + new TextDecoder().decode(plain);
+    } catch (err) {
+      realOut.textContent = "Could not unlock. Wrong password or changed data.";
+    }
+  }
+
+  document.getElementById("lockBtn").addEventListener("click", lockMessage);
+  document.getElementById("unlockBtn").addEventListener("click", unlockMessage);
+</script>
+
+</body>
+</html>
